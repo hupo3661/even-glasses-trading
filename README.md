@@ -42,7 +42,7 @@ Heads Up: Even Realities Hackathon — Track 03 · Exchanges & Stocks.
 - 单页 Web 应用（HTML + CSS + JS，无构建步骤），跑在 Even Realities App 内 WebView，
   面向 576×288 单色绿屏：大字、高对比、单手点按。
 - `dist/index.html` 即全部代码；`app.json` 为 Even Hub 清单；
-  `g2-trading.ehpk` 为已打包的 Even Hub 包（`evenhub pack app.json dist` 产出，4,969 字节）。
+  `g2-trading.ehpk` 为已打包的 Even Hub 包（`evenhub pack app.json dist` 产出，5,569 字节）。
 - 演示视频：`demo/demo.mp4`（17 秒，浏览器内按 576×288 实测录制），
   截图：`demo/g2-1-alert-510300.png`、`demo/g2-2-main-510300.png`。
 
@@ -63,7 +63,7 @@ cd dist && python3 -m http.server 5173
 
 - 在 G2 上的实用性 30%：交易时段一眼看盘，到价即确认。
 - 读和写 25%：读是盈亏与提醒，写是一键确认（点按即完成，无需打字）。
-- 技术执行 20%：双行情源 + 模拟兜底，交互全链路已实测。
+- 技术执行 20%：三行情源 + 模拟兜底，交互全链路已实测。
 - 显示与语音 UX 15%：576×288 大字高对比，单色绿屏原生感。
 - 商业潜力与安全 10%：只读、不碰资金、不存密钥。
 
