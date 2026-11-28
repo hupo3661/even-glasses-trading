@@ -12,27 +12,28 @@
     color:#4dff88; background:#000;
     user-select:none; -webkit-user-select:none; cursor:pointer;
   }
-  .view { position:absolute; inset:0; padding:10px 16px; display:none; }
+  .view { position:absolute; inset:0; padding:8px 16px; display:none; }
   .view.on { display:block; }
   .topbar { display:flex; justify-content:space-between; align-items:baseline;
     font-size:19px; letter-spacing:1px; color:#2fd66a; }
   .topbar b { color:#4dff88; }
-  .symrow { display:flex; justify-content:space-between; align-items:flex-end; margin-top:6px; }
+  .symrow { display:flex; justify-content:space-between; align-items:flex-end; margin-top:4px; }
   .sym { font-size:34px; font-weight:700; line-height:1.05; }
   .sym small { display:block; font-size:19px; font-weight:400; color:#2fd66a; }
   .price { font-size:86px; font-weight:800; line-height:0.95; letter-spacing:-2px; }
   .price small { font-size:30px; font-weight:700; }
-  .midrow { display:flex; justify-content:space-between; align-items:baseline; margin-top:8px; }
+  .midrow { display:flex; justify-content:space-between; align-items:baseline; margin-top:6px; }
   .chg { font-size:32px; font-weight:700; }
   .pnl { font-size:26px; font-weight:700; text-align:right; }
   .pnl small { display:block; font-size:18px; color:#2fd66a; font-weight:400; }
-  .botrow { display:flex; gap:12px; margin-top:10px; }
+  .botrow { display:flex; gap:12px; margin-top:8px; }
   .btn { flex:1; border:2px solid #4dff88; border-radius:10px; text-align:center;
     padding:6px 4px 5px; font-size:22px; font-weight:700; line-height:1.15; }
   .btn small { display:block; font-size:16px; font-weight:400; color:#2fd66a; }
   .btn:active { background:#4dff88; color:#000; }
   .btn:active small { color:#003311; }
-  .foot { margin-top:6px; font-size:15px; color:#1f9d4d; text-align:center; letter-spacing:1px; }
+  .foot { margin-top:4px; font-size:15px; color:#1f9d4d; text-align:center; letter-spacing:1px;
+    white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
   /* 提醒屏 */
   #view-alert { text-align:center; padding-top:10px; }
   #view-alert .big { font-size:52px; font-weight:800; line-height:1.05; }
@@ -81,13 +82,13 @@
    数据：新浪公开行情（script 标签拉取，无需密钥）；失败则用明确标注的模拟行情。
    仓位：演示用模拟仓位，与任何真实账户无关；全程只读，不下单、不交易。 */
 var SYMBOLS = [
-  { code:"sh510300", name:"沪深300ETF", qty:1000, cost:3.90, alerts:[4.05, 4.15, 4.25], ai:1 },
-  { code:"sh510050", name:"上证50ETF",  qty:500,  cost:2.60, alerts:[2.80, 2.90, 3.00], ai:1 },
-  { code:"sh518880", name:"黄金ETF",    qty:200,  cost:5.20, alerts:[5.10, 5.30, 5.50], ai:1 }
+  { code:"sh510300", name:"沪深300ETF", qty:1000, cost:3.90, alerts:[4.05, 4.15, 4.25], ai:2 },
+  { code:"sh510050", name:"上证50ETF",  qty:500,  cost:2.60, alerts:[2.80, 2.90, 3.00], ai:2 },
+  { code:"sh518880", name:"黄金ETF",    qty:200,  cost:7.30, alerts:[7.30, 7.45, 7.60], ai:2 }
 ];
 var idx = 0, cur = null, liveOK = false, simMode = false, simReason = "", confirmedAt = null;
-var simBase = { "sh510300":4.162, "sh510050":2.962, "sh518880":5.35 };
-var simPrice = { "sh510300":4.162, "sh510050":2.962, "sh518880":5.35 };
+var simBase = { "sh510300":4.162, "sh510050":2.962, "sh518880":7.44 };
+var simPrice = { "sh510300":4.162, "sh510050":2.962, "sh518880":7.44 };
 
 function $(id){ return document.getElementById(id); }
 function fmt(n, d){ return (n===null||n===undefined||isNaN(n)) ? "--.--" : n.toFixed(d===undefined?2:d); }
@@ -118,7 +119,7 @@ function render(){
   $("pnlTot").textContent = "累计盈亏 " + money(totPnl) + " · " + s.qty + "份模拟";
   $("srcLine").textContent = simMode
     ? "模拟行情（" + simReason + "）· " + cur.time
-    : "公开行情 · 新浪 · " + cur.time + (confirmedAt ? " · 已确认 " + confirmedAt : "");
+    : "公开行情 · 新浪 · " + cur.time + (confirmedAt ? " · 已确认" : "");
 }
 
 function showAlert(){
@@ -136,12 +137,16 @@ function showMain(){
   $("view-main").classList.add("on");
 }
 
+/* 边沿触发：只有价格从提醒价下方上穿时才弹提醒屏；
+   确认后价格仍在高位不再重复弹，跌回下方再涨上来才会再提醒 */
 function checkAlert(){
   var s = SYMBOLS[idx];
   if(!cur) return;
-  if(cur.price >= s.alerts[s.ai] && !$("view-alert").classList.contains("on")){
+  var above = cur.price >= s.alerts[s.ai];
+  if(above && s._wasBelow !== false && !$("view-alert").classList.contains("on")){
     showAlert();
   }
+  s._wasBelow = !above;
 }
 
 /* 拉取新浪公开行情：script 标签方式，不受 CORS 限制；失败再试东方财富 fetch */
@@ -244,7 +249,7 @@ $("confirmBtn").addEventListener("click", function(e){
   var d = new Date();
   confirmedAt = ("0"+d.getHours()).slice(-2)+":"+("0"+d.getMinutes()).slice(-2);
   var s = SYMBOLS[idx];
-  s.ai = (s.ai+1)%s.alerts.length; /* 确认后提醒价自动上调一档，避免重复触发 */
+  s.ai = Math.min(s.ai+1, s.alerts.length-1); /* 确认后提醒价上调一档（到顶档则保持），避免重复触发 */
   render(); showMain();
 });
 document.addEventListener("keydown", function(e){
