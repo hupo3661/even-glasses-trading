@@ -104,7 +104,7 @@ setInterval(tickClock, 1000); tickClock();
 function render(){
   var s = SYMBOLS[idx];
   $("symName").textContent = s.name;
-  $("symCode").textContent = s.code.slice(2) + " · 点按切换标的";
+  $("symCode").textContent = s.code.slice(2) + " · " + (idx+1) + "/3 · 点按切换标的";
   $("alertPrice").textContent = fmt(s.alerts[s.ai]);
   $("nextName").textContent = SYMBOLS[(idx+1)%SYMBOLS.length].name + " ›";
   if(!cur) return;
@@ -119,7 +119,7 @@ function render(){
   $("pnlTot").textContent = "累计盈亏 " + money(totPnl) + " · " + s.qty + "份模拟";
   $("srcLine").textContent = simMode
     ? "模拟行情（" + simReason + "）· " + cur.time
-    : "公开行情 · 新浪 · " + cur.time + (confirmedAt ? " · 已确认" : "");
+    : "公开行情 · " + cur.time + (confirmedAt ? " · 已确认" : "");
 }
 
 function showAlert(){
@@ -164,8 +164,8 @@ function fetchSina(){
         var f = raw.split(",");
         var price = parseFloat(f[3]), prev = parseFloat(f[2]);
         if(!isNaN(price) && !isNaN(prev)){
-          if(s.code === SYMBOLS[idx].code){ cur = { price:price, prev:prev, time:(f[30]||"") + " " + (f[31]||"").slice(0,5) }; }
-          s._price = price; s._prev = prev; s._time = (f[30]||"") + " " + (f[31]||"").slice(0,5);
+          if(s.code === SYMBOLS[idx].code){ cur = { price:price, prev:prev, time:"新浪 · " + (f[30]||"") + " " + (f[31]||"").slice(0,5) }; }
+          s._price = price; s._prev = prev; s._time = "新浪 · " + (f[30]||"") + " " + (f[31]||"").slice(0,5);
           ok = true;
         }
       }
@@ -184,23 +184,72 @@ function fetchSina(){
   }, 4000);
 }
 
-/* 备用源：东方财富公开接口（fetch，带 CORS 头） */
+/* 备用源：东方财富公开接口（fetch，带 CORS 头）；三只标的一起拉，
+   这样切标的时每只都有现价，不会拿上一只的价格顶替 */
 var emTried = false;
 function fetchEM(){
-  if(emTried){ useSim("行情拉取失败"); return; }
+  if(emTried){ fetchTX(); return; }
   emTried = true;
   var map = { "sh510300":"1.510300", "sh510050":"1.510050", "sh518880":"1.518880" };
-  var s = SYMBOLS[idx];
-  fetch("https://push2.eastmoney.com/api/qt/stock/get?secid=" + map[s.code] + "&fields=f43,f44,f45,f46,f57,f58,f60")
-    .then(function(r){ return r.json(); })
-    .then(function(j){
-      var d = j && j.data;
-      if(d && d.f43 && d.f60){
-        cur = { price:d.f43/100, prev:d.f60/100, time:"东方财富 · " + (d.f57||"") + "-" + (d.f58||"") };
-        liveOK = true; simMode = false; render(); checkAlert();
-      } else { useSim("行情拉取失败"); }
-    })
-    .catch(function(){ useSim("行情拉取失败"); });
+  var pending = SYMBOLS.length;
+  SYMBOLS.forEach(function(s){
+    fetch("https://push2.eastmoney.com/api/qt/stock/get?secid=" + map[s.code] + "&fields=f43,f44,f45,f46,f57,f58,f60")
+      .then(function(r){ return r.json(); })
+      .then(function(j){
+        var d = j && j.data;
+        if(d && d.f43 && d.f60){
+          s._price = d.f43/100; s._prev = d.f60/100;
+          s._time = "东方财富 · " + (d.f57||"") + "-" + (d.f58||"");
+        }
+      })
+      .catch(function(){})
+      .finally(function(){
+        if(--pending > 0) return;
+        var cs = SYMBOLS[idx];
+        if(cs._price){
+          cur = { price:cs._price, prev:cs._prev, time:cs._time };
+          liveOK = true; simMode = false; render(); checkAlert();
+        } else { fetchTX(); }
+      });
+  });
+}
+
+/* 第三源：腾讯公开行情（script 标签，无需密钥；新浪与东方财富都失败时用） */
+var txTried = false;
+function fetchTX(){
+  if(txTried){ useSim("行情拉取失败"); return; }
+  txTried = true;
+  var codes = SYMBOLS.map(function(s){ return s.code; }).join(",");
+  var old = $("txScript"); if(old) old.remove();
+  var sc = document.createElement("script");
+  sc.id = "txScript";
+  sc.src = "https://qt.gtimg.cn/q=" + codes + "&_=" + Date.now();
+  sc.onload = function(){
+    var ok = false;
+    SYMBOLS.forEach(function(s){
+      var raw = window["v_" + s.code];
+      if(raw){
+        var f = raw.split("~");
+        var price = parseFloat(f[3]), prev = parseFloat(f[4]);
+        if(!isNaN(price) && !isNaN(prev)){
+          var t = f[30] || "";
+          var tstr = "腾讯 · " + (t.length >= 12
+            ? t.slice(0,4)+"-"+t.slice(4,6)+"-"+t.slice(6,8)+" "+t.slice(8,10)+":"+t.slice(10,12)
+            : t);
+          if(s.code === SYMBOLS[idx].code){ cur = { price:price, prev:prev, time:tstr }; }
+          s._price = price; s._prev = prev; s._time = tstr;
+          ok = true;
+        }
+      }
+    });
+    if(ok){ liveOK = true; simMode = false; render(); checkAlert(); }
+    else { useSim("行情拉取失败"); }
+  };
+  sc.onerror = function(){ useSim("行情拉取失败"); };
+  document.head.appendChild(sc);
+  setTimeout(function(){
+    if(!liveOK && !simMode){ useSim("行情拉取失败"); }
+  }, 4000);
 }
 
 /* 模拟行情兜底：明确标注，价格围绕上次收盘小幅随机走 */
