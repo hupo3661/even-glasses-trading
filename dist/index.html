@@ -1,0 +1,261 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=576, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>交易时段一眼看盘</title>
+<style>
+  * { margin:0; padding:0; box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
+  html, body { width:576px; height:288px; overflow:hidden; background:#000; }
+  body {
+    font-family: "PingFang SC", "Microsoft YaHei", "Noto Sans SC", sans-serif;
+    color:#4dff88; background:#000;
+    user-select:none; -webkit-user-select:none; cursor:pointer;
+  }
+  .view { position:absolute; inset:0; padding:10px 16px; display:none; }
+  .view.on { display:block; }
+  .topbar { display:flex; justify-content:space-between; align-items:baseline;
+    font-size:19px; letter-spacing:1px; color:#2fd66a; }
+  .topbar b { color:#4dff88; }
+  .symrow { display:flex; justify-content:space-between; align-items:flex-end; margin-top:6px; }
+  .sym { font-size:34px; font-weight:700; line-height:1.05; }
+  .sym small { display:block; font-size:19px; font-weight:400; color:#2fd66a; }
+  .price { font-size:86px; font-weight:800; line-height:0.95; letter-spacing:-2px; }
+  .price small { font-size:30px; font-weight:700; }
+  .midrow { display:flex; justify-content:space-between; align-items:baseline; margin-top:8px; }
+  .chg { font-size:32px; font-weight:700; }
+  .pnl { font-size:26px; font-weight:700; text-align:right; }
+  .pnl small { display:block; font-size:18px; color:#2fd66a; font-weight:400; }
+  .botrow { display:flex; gap:12px; margin-top:10px; }
+  .btn { flex:1; border:2px solid #4dff88; border-radius:10px; text-align:center;
+    padding:6px 4px 5px; font-size:22px; font-weight:700; line-height:1.15; }
+  .btn small { display:block; font-size:16px; font-weight:400; color:#2fd66a; }
+  .btn:active { background:#4dff88; color:#000; }
+  .btn:active small { color:#003311; }
+  .foot { margin-top:6px; font-size:15px; color:#1f9d4d; text-align:center; letter-spacing:1px; }
+  /* 提醒屏 */
+  #view-alert { text-align:center; padding-top:10px; }
+  #view-alert .big { font-size:52px; font-weight:800; line-height:1.05; }
+  #view-alert .aprice { font-size:68px; font-weight:800; line-height:1.05; margin-top:4px; }
+  #view-alert .asub { font-size:22px; color:#2fd66a; margin-top:4px; }
+  #confirmBtn { margin:8px auto 0; width:420px; border:3px solid #4dff88; border-radius:12px;
+    font-size:32px; font-weight:800; padding:8px 0; }
+  #confirmBtn:active { background:#4dff88; color:#000; }
+  .neg { color:#ff5c5c; }
+  .flash { animation: fl 0.7s steps(2) infinite; }
+  @keyframes fl { 50% { opacity:0.25; } }
+</style>
+</head>
+<body>
+
+<!-- 主屏：一眼看盘 -->
+<div class="view on" id="view-main">
+  <div class="topbar"><span><b>模拟仓位</b> · 交易时段</span><span id="clock">--:--</span></div>
+  <div class="symrow">
+    <div class="sym"><span id="symName">沪深300ETF</span><small id="symCode">510300 · 点按切换标的</small></div>
+    <div class="price"><small>¥</small><span id="price">--.--</span></div>
+  </div>
+  <div class="midrow">
+    <div class="chg" id="chg">--</div>
+    <div class="pnl"><span id="pnlDay">今日盈亏 --</span><small id="pnlTot">累计盈亏 --</small></div>
+  </div>
+  <div class="botrow">
+    <div class="btn" id="alertBtn">提醒价 ¥<span id="alertPrice">--.--</span><small>点按改提醒价</small></div>
+    <div class="btn" id="nextBtn">切换标的<small id="nextName">上证50ETF ›</small></div>
+  </div>
+  <div class="foot" id="srcLine">正在拉取公开行情…</div>
+</div>
+
+<!-- 提醒屏：一键确认 -->
+<div class="view" id="view-alert">
+  <div class="big flash">▲ 到提醒价了</div>
+  <div class="aprice">¥<span id="alertSymPrice">--.--</span></div>
+  <div class="asub"><span id="alertSymName">沪深300ETF</span> · 提醒价 ¥<span id="alertSymAlert">--.--</span> · <span id="alertTime">--:--</span></div>
+  <div id="confirmBtn">✓ 确认</div>
+  <div class="foot">点按确认回到看盘 · 模拟提醒，不产生任何交易</div>
+</div>
+
+<script>
+"use strict";
+/* 交易时段一眼看盘 —— Even G2 576x288 单色屏
+   数据：新浪公开行情（script 标签拉取，无需密钥）；失败则用明确标注的模拟行情。
+   仓位：演示用模拟仓位，与任何真实账户无关；全程只读，不下单、不交易。 */
+var SYMBOLS = [
+  { code:"sh510300", name:"沪深300ETF", qty:1000, cost:3.90, alerts:[4.05, 4.15, 4.25], ai:1 },
+  { code:"sh510050", name:"上证50ETF",  qty:500,  cost:2.60, alerts:[2.80, 2.90, 3.00], ai:1 },
+  { code:"sh518880", name:"黄金ETF",    qty:200,  cost:5.20, alerts:[5.10, 5.30, 5.50], ai:1 }
+];
+var idx = 0, cur = null, liveOK = false, simMode = false, simReason = "", confirmedAt = null;
+var simBase = { "sh510300":4.162, "sh510050":2.962, "sh518880":5.35 };
+var simPrice = { "sh510300":4.162, "sh510050":2.962, "sh518880":5.35 };
+
+function $(id){ return document.getElementById(id); }
+function fmt(n, d){ return (n===null||n===undefined||isNaN(n)) ? "--.--" : n.toFixed(d===undefined?2:d); }
+function sign(n){ return (n>=0?"+":"") + fmt(n); }
+function money(n){ return (n>=0?"+¥":"-¥") + fmt(Math.abs(n)); }
+
+function tickClock(){
+  var d = new Date();
+  $("clock").textContent = ("0"+d.getHours()).slice(-2)+":"+("0"+d.getMinutes()).slice(-2);
+}
+setInterval(tickClock, 1000); tickClock();
+
+function render(){
+  var s = SYMBOLS[idx];
+  $("symName").textContent = s.name;
+  $("symCode").textContent = s.code.slice(2) + " · 点按切换标的";
+  $("alertPrice").textContent = fmt(s.alerts[s.ai]);
+  $("nextName").textContent = SYMBOLS[(idx+1)%SYMBOLS.length].name + " ›";
+  if(!cur) return;
+  var p = cur.price, prev = cur.prev;
+  $("price").textContent = fmt(p);
+  var chg = p - prev, pct = prev ? chg/prev*100 : 0;
+  var chgEl = $("chg");
+  chgEl.textContent = sign(chg) + "  (" + sign(pct) + "%)";
+  chgEl.className = "chg" + (chg < 0 ? " neg" : "");
+  var dayPnl = chg * s.qty, totPnl = (p - s.cost) * s.qty;
+  $("pnlDay").textContent = "今日盈亏 " + money(dayPnl);
+  $("pnlTot").textContent = "累计盈亏 " + money(totPnl) + " · " + s.qty + "份模拟";
+  $("srcLine").textContent = simMode
+    ? "模拟行情（" + simReason + "）· " + cur.time
+    : "公开行情 · 新浪 · " + cur.time + (confirmedAt ? " · 已确认 " + confirmedAt : "");
+}
+
+function showAlert(){
+  var s = SYMBOLS[idx];
+  $("alertSymPrice").textContent = fmt(cur.price);
+  $("alertSymName").textContent = s.name;
+  $("alertSymAlert").textContent = fmt(s.alerts[s.ai]);
+  var d = new Date();
+  $("alertTime").textContent = ("0"+d.getHours()).slice(-2)+":"+("0"+d.getMinutes()).slice(-2);
+  $("view-main").classList.remove("on");
+  $("view-alert").classList.add("on");
+}
+function showMain(){
+  $("view-alert").classList.remove("on");
+  $("view-main").classList.add("on");
+}
+
+function checkAlert(){
+  var s = SYMBOLS[idx];
+  if(!cur) return;
+  if(cur.price >= s.alerts[s.ai] && !$("view-alert").classList.contains("on")){
+    showAlert();
+  }
+}
+
+/* 拉取新浪公开行情：script 标签方式，不受 CORS 限制；失败再试东方财富 fetch */
+function fetchSina(){
+  var codes = SYMBOLS.map(function(s){ return s.code; }).join(",");
+  var old = $("sinaScript"); if(old) old.remove();
+  var sc = document.createElement("script");
+  sc.id = "sinaScript";
+  sc.src = "https://hq.sinajs.cn/list=" + codes + "&_=" + Date.now();
+  sc.onload = function(){
+    var ok = false;
+    SYMBOLS.forEach(function(s){
+      var raw = window["hq_str_" + s.code];
+      if(raw){
+        var f = raw.split(",");
+        var price = parseFloat(f[3]), prev = parseFloat(f[2]);
+        if(!isNaN(price) && !isNaN(prev)){
+          if(s.code === SYMBOLS[idx].code){ cur = { price:price, prev:prev, time:(f[30]||"") + " " + (f[31]||"").slice(0,5) }; }
+          s._price = price; s._prev = prev; s._time = (f[30]||"") + " " + (f[31]||"").slice(0,5);
+          ok = true;
+        }
+      }
+    });
+    if(ok){ liveOK = true; simMode = false; render(); checkAlert(); }
+    else { fetchEM(); }
+  };
+  sc.onerror = function(){ fetchEM(); };
+  document.head.appendChild(sc);
+  setTimeout(function(){
+    if(!liveOK && !simMode){
+      var s = SYMBOLS[idx];
+      if(s._price){ cur = { price:s._price, prev:s._prev, time:s._time }; liveOK = true; render(); checkAlert(); }
+      else fetchEM();
+    }
+  }, 4000);
+}
+
+/* 备用源：东方财富公开接口（fetch，带 CORS 头） */
+var emTried = false;
+function fetchEM(){
+  if(emTried){ useSim("行情拉取失败"); return; }
+  emTried = true;
+  var map = { "sh510300":"1.510300", "sh510050":"1.510050", "sh518880":"1.518880" };
+  var s = SYMBOLS[idx];
+  fetch("https://push2.eastmoney.com/api/qt/stock/get?secid=" + map[s.code] + "&fields=f43,f44,f45,f46,f57,f58,f60")
+    .then(function(r){ return r.json(); })
+    .then(function(j){
+      var d = j && j.data;
+      if(d && d.f43 && d.f60){
+        cur = { price:d.f43/100, prev:d.f60/100, time:"东方财富 · " + (d.f57||"") + "-" + (d.f58||"") };
+        liveOK = true; simMode = false; render(); checkAlert();
+      } else { useSim("行情拉取失败"); }
+    })
+    .catch(function(){ useSim("行情拉取失败"); });
+}
+
+/* 模拟行情兜底：明确标注，价格围绕上次收盘小幅随机走 */
+var simTimer = null;
+function useSim(reason){
+  simReason = reason;
+  if(simMode && cur){ return; }
+  simMode = true;
+  var s = SYMBOLS[idx];
+  var base = simBase[s.code];
+  simPrice[s.code] = base * (1 + (Math.random()-0.45)*0.004);
+  cur = { price:simPrice[s.code], prev:base, time:"模拟 · " + reason };
+  render(); checkAlert();
+  if(simTimer) return;
+  simTimer = setInterval(function(){
+    if(!simMode) return;
+    var s2 = SYMBOLS[idx];
+    simPrice[s2.code] = simPrice[s2.code] * (1 + (Math.random()-0.5)*0.002);
+    cur = { price:simPrice[s2.code], prev:simBase[s2.code], time:"模拟 · 演示数据" };
+    render(); checkAlert();
+  }, 5000);
+}
+
+/* 交互：点按 = 眼镜触控 / 模拟器 click */
+$("nextBtn").addEventListener("click", function(e){
+  e.stopPropagation();
+  idx = (idx+1)%SYMBOLS.length;
+  var s = SYMBOLS[idx];
+  if(liveOK && s._price){ cur = { price:s._price, prev:s._prev, time:s._time }; }
+  else if(simMode){ cur = { price:simPrice[s.code], prev:simBase[s.code], time:"模拟 · 演示数据" }; }
+  confirmedAt = null;
+  render();
+  if($("view-alert").classList.contains("on")) showMain();
+  checkAlert();
+});
+$("alertBtn").addEventListener("click", function(e){
+  e.stopPropagation();
+  var s = SYMBOLS[idx];
+  s.ai = (s.ai+1)%s.alerts.length;
+  confirmedAt = null;
+  render(); checkAlert();
+});
+$("symName").addEventListener("click", function(){ $("nextBtn").click(); });
+$("confirmBtn").addEventListener("click", function(e){
+  e.stopPropagation();
+  var d = new Date();
+  confirmedAt = ("0"+d.getHours()).slice(-2)+":"+("0"+d.getMinutes()).slice(-2);
+  var s = SYMBOLS[idx];
+  s.ai = (s.ai+1)%s.alerts.length; /* 确认后提醒价自动上调一档，避免重复触发 */
+  render(); showMain();
+});
+document.addEventListener("keydown", function(e){
+  if(e.key === "Enter" || e.key === " "){
+    if($("view-alert").classList.contains("on")) $("confirmBtn").click();
+    else $("nextBtn").click();
+  }
+});
+
+fetchSina();
+setInterval(function(){ if(!simMode) fetchSina(); }, 5000);
+</script>
+</body>
+</html>

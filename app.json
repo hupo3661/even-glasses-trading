@@ -1,0 +1,1 @@
+{"edition":"202601","entrypoint":"index.html","min_sdk_version":"0.0.16","name":"交易时段一眼看盘","package_id":"com.hupo3661.g2trading","permissions":[{"desc":"Fetches public stock quotes from Sina Finance public quote endpoint (hq.sinajs.cn) for the glanceable trading view.","name":"network","whitelist":["https://hq.sinajs.cn"]}],"supported_languages":["zh"],"version":"0.1.0"}
